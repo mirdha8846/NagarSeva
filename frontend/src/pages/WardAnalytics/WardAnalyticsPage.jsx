@@ -3,6 +3,7 @@ import apiClient from '../../api/apiClient';
 import { MapContainer, TileLayer, CircleMarker, Tooltip, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import './WardAnalyticsPage.css';
+const CATEGORIES = ['Pothole', 'Garbage', 'Streetlight', 'Drainage', 'Parks', 'Road Damage'];
 
 const MapUpdater = ({ center }) => {
   const map = useMap();
@@ -18,6 +19,10 @@ const WardAnalyticsPage = () => {
   const [loading, setLoading] = useState(true);
   const [userLocation, setUserLocation] = useState(null);
   const [locationFetched, setLocationFetched] = useState(false);
+  const [category, setCategory] = useState('All');
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const pageSize = 100;
 
   useEffect(() => {
     if (navigator.geolocation) {
@@ -44,16 +49,19 @@ const WardAnalyticsPage = () => {
     const fetchAnalytics = async () => {
       try {
         setLoading(true);
-        const queryParams = userLocation
-          ? `lat=${userLocation[0]}&lng=${userLocation[1]}&dist=50000`
-          : '';
+        const geoParams = userLocation
+          ? { lat: userLocation[0], lng: userLocation[1], dist: 50000 }
+          : {};
+        const categoryParams = category !== 'All' ? { category } : {};
 
         const [analyticsRes, issuesRes] = await Promise.all([
-          apiClient.get(`/analytics${queryParams ? '?' + queryParams : ''}`),
-          apiClient.get(`/issues?limit=100${queryParams ? '&' + queryParams : ''}`)
+          apiClient.get('/analytics', { params: { ...geoParams, ...categoryParams } }),
+          apiClient.get('/issues', { params: { ...geoParams, ...categoryParams, page: 1, pageSize } })
         ]);
         setStats(analyticsRes.data);
-        setIssues(issuesRes.data.issues || issuesRes.data);
+        setIssues(issuesRes.data.issues || []);
+        setTotal(issuesRes.data.total || 0);
+        setPage(1);
       } catch (error) {
         console.error('Error fetching analytics:', error);
       } finally {
@@ -61,7 +69,25 @@ const WardAnalyticsPage = () => {
       }
     };
     fetchAnalytics();
-  }, [locationFetched, userLocation]);
+  }, [locationFetched, userLocation, category]);
+
+  const loadMoreIssues = async () => {
+    const nextPage = page + 1;
+    try {
+      const params = { page: nextPage, pageSize };
+      if (userLocation) {
+        params.lat = userLocation[0];
+        params.lng = userLocation[1];
+        params.dist = 50000;
+      }
+      if (category !== 'All') params.category = category;
+      const { data } = await apiClient.get('/issues', { params });
+      setIssues(prev => [...prev, ...(data.issues || [])]);
+      setPage(nextPage);
+    } catch (error) {
+      console.error('Error loading more issues:', error);
+    }
+  };
 
   if (loading) return <div style={{ padding: '80px', textAlign: 'center', fontSize: '18px', color: 'var(--on-surface-variant)' }}>Analyzing civic data...</div>;
 
@@ -86,6 +112,16 @@ const WardAnalyticsPage = () => {
               Live Area
             </div>
           </div>
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            style={{ padding: '10px 16px', borderRadius: '100px', border: '1px solid var(--outline-variant)', backgroundColor: 'white', fontSize: '14px', fontWeight: 600, color: 'var(--on-surface)' }}
+          >
+            <option value="All">All Categories</option>
+            {CATEGORIES.map(cat => (
+              <option key={cat} value={cat}>{cat}</option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -153,6 +189,20 @@ const WardAnalyticsPage = () => {
           </MapContainer>
         </div>
       </section>
+
+      <div style={{ textAlign: 'center', marginBottom: '32px' }}>
+        <div style={{ fontSize: '13px', color: 'var(--on-surface-variant)', marginBottom: '8px' }}>
+          Showing {issues.length} of {total} issues
+        </div>
+        {issues.length < total && (
+          <button
+            onClick={loadMoreIssues}
+            style={{ padding: '8px 24px', borderRadius: '100px', border: '1px solid var(--primary)', backgroundColor: 'white', color: 'var(--primary)', fontWeight: 600, cursor: 'pointer' }}
+          >
+            Load More
+          </button>
+        )}
+      </div>
 
       {/* Charts Grid */}
       <div className="analytics-charts-grid">

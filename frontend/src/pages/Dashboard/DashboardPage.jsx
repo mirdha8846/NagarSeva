@@ -11,6 +11,7 @@ import './DashboardPage.css';
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
 import markerIcon from 'leaflet/dist/images/marker-icon.png';
 import markerShadow from 'leaflet/dist/images/marker-shadow.png';
+const CATEGORIES = ['Pothole', 'Garbage', 'Streetlight', 'Drainage', 'Parks', 'Road Damage'];
 
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -93,6 +94,9 @@ const DashboardPage = () => {
   const [userLocation, setUserLocation] = useState(null);
   const [locationFetched, setLocationFetched] = useState(false);
   const [mapFilter, setMapFilter] = useState({ category: 'All', status: 'All' });
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const pageSize = 20;
 
   useEffect(() => {
     if (navigator.geolocation) {
@@ -120,17 +124,19 @@ const DashboardPage = () => {
       try {
         setLoading(true);
         // Only add geo params if we have a real GPS location
-        const queryParams = userLocation
-          ? `lat=${userLocation[0]}&lng=${userLocation[1]}&dist=50000`
-          : ''; // no geo filter when GPS is unavailable
+        const geoParams = userLocation
+          ? { lat: userLocation[0], lng: userLocation[1], dist: 50000 }
+          : {}; // no geo filter when GPS is unavailable
 
         const [analyticsRes, issuesRes] = await Promise.all([
-          apiClient.get(`/analytics${queryParams ? '?' + queryParams : ''}`),
-          apiClient.get(`/issues?limit=50${queryParams ? '&' + queryParams : ''}`)
+          apiClient.get('/analytics', { params: geoParams }),
+          apiClient.get('/issues', { params: { ...geoParams, page: 1, pageSize } })
         ]);
         setAnalytics(analyticsRes.data);
-        const fetchedIssues = issuesRes.data.issues || issuesRes.data;
+        const fetchedIssues = issuesRes.data.issues || [];
+        setPage(1);
         setAllIssues(fetchedIssues);
+        setTotal(issuesRes.data.total || 0);
         setRecentIssues(fetchedIssues.slice(0, 5));
       } catch (error) {
         console.error('Error fetching dashboard data:', error);
@@ -140,6 +146,23 @@ const DashboardPage = () => {
     };
     fetchData();
   }, [locationFetched, userLocation]);
+
+  const loadMoreIssues = async () => {
+    const nextPage = page + 1;
+    try {
+      const params = { page: nextPage, pageSize };
+      if (userLocation) {
+        params.lat = userLocation[0];
+        params.lng = userLocation[1];
+        params.dist = 50000;
+      }
+      const { data } = await apiClient.get('/issues', { params });
+      setAllIssues(prev => [...prev, ...(data.issues || [])]);
+      setPage(nextPage);
+    } catch (error) {
+      console.error('Error loading more issues:', error);
+    }
+  };
 
   if (loading) {
     return <div className="loading-container" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>Loading Dashboard...</div>;
@@ -219,8 +242,9 @@ const DashboardPage = () => {
         <div className="card-frame">
           <div className="card-header">
             <h3 className="card-title">Local Issue Map</h3>
+            <span style={{ fontSize: '12px', color: 'var(--on-surface-variant)' }}>{total} issues</span>
             <div style={{ display: 'flex', gap: '8px' }}>
-              {['All', 'Pothole', 'Water', 'Waste'].map(cat => (
+              {['All', ...CATEGORIES].map(cat => (
                 <button 
                   key={cat}
                   className="send-otp-btn" 
@@ -307,6 +331,14 @@ const DashboardPage = () => {
               </div>
             </div>
           </div>
+
+          {allIssues.length < total && (
+            <div style={{ textAlign: 'center', padding: '16px' }}>
+              <button className="login-button" style={{ width: 'auto', padding: '0 24px', height: '36px', fontSize: '14px' }} onClick={loadMoreIssues}>
+                Load More
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="card-frame">

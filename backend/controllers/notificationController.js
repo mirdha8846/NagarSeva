@@ -5,7 +5,7 @@ const Notification = require('../models/Notification');
 // @access  Private
 const getNotifications = async (req, res) => {
   const notifications = await Notification.find({ userId: req.user._id }).sort({ createdAt: -1 });
-  res.json(notifications);
+  res.json({ notifications, unreadCount: notifications.filter(n => !n.read).length });
 };
 
 // @desc    Mark notification as read

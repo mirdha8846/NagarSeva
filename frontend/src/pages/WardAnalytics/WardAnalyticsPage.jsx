@@ -4,6 +4,8 @@ import { MapContainer, TileLayer, CircleMarker, Tooltip, useMap } from 'react-le
 import 'leaflet/dist/leaflet.css';
 import './WardAnalyticsPage.css';
 
+const PAGE_SIZE = 100;
+
 const MapUpdater = ({ center }) => {
   const map = useMap();
   useEffect(() => {
@@ -18,6 +20,8 @@ const WardAnalyticsPage = () => {
   const [loading, setLoading] = useState(true);
   const [userLocation, setUserLocation] = useState(null);
   const [locationFetched, setLocationFetched] = useState(false);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
 
   useEffect(() => {
     if (navigator.geolocation) {
@@ -50,10 +54,12 @@ const WardAnalyticsPage = () => {
 
         const [analyticsRes, issuesRes] = await Promise.all([
           apiClient.get(`/analytics${queryParams ? '?' + queryParams : ''}`),
-          apiClient.get(`/issues?limit=100${queryParams ? '&' + queryParams : ''}`)
+          apiClient.get(`/issues?page=${page}&pageSize=${PAGE_SIZE}${queryParams ? '&' + queryParams : ''}`)
         ]);
         setStats(analyticsRes.data);
-        setIssues(issuesRes.data.issues || issuesRes.data);
+        const fetchedIssues = issuesRes.data.issues || issuesRes.data;
+        setIssues(fetchedIssues);
+        setTotal(issuesRes.data.total ?? fetchedIssues.length);
       } catch (error) {
         console.error('Error fetching analytics:', error);
       } finally {
@@ -61,7 +67,7 @@ const WardAnalyticsPage = () => {
       }
     };
     fetchAnalytics();
-  }, [locationFetched, userLocation]);
+  }, [locationFetched, userLocation, page]);
 
   if (loading) return <div style={{ padding: '80px', textAlign: 'center', fontSize: '18px', color: 'var(--on-surface-variant)' }}>Analyzing civic data...</div>;
 
@@ -151,6 +157,15 @@ const WardAnalyticsPage = () => {
               </CircleMarker>
             ))}
           </MapContainer>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '16px' }}>
+          <span style={{ fontSize: '13px', color: 'var(--on-surface-variant)' }}>
+            Page {page} of {Math.max(Math.ceil(total / PAGE_SIZE), 1)} • {total} issues mapped
+          </span>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button className="outline-btn" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+            <button className="outline-btn" disabled={page * PAGE_SIZE >= total} onClick={() => setPage(page + 1)}>Next</button>
+          </div>
         </div>
       </section>
 

@@ -2,7 +2,17 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import apiClient from '../../api/apiClient';
+import { CATEGORIES } from '../../constants/categories';
 import './ReportIssuePage.css';
+
+const CATEGORY_ICONS = {
+  Pothole: 'road',
+  Garbage: 'delete',
+  Streetlight: 'lightbulb',
+  Drainage: 'water_drop',
+  Parks: 'park',
+  'Road Damage': 'warning',
+};
 
 const ReportIssuePage = () => {
   const navigate = useNavigate();
@@ -68,14 +78,7 @@ const ReportIssuePage = () => {
     location: 'Ward 42, Pune'
   });
 
-  const categories = [
-    { id: 'road', name: 'Pothole', icon: 'road' },
-    { id: 'delete', name: 'Garbage', icon: 'delete' },
-    { id: 'lightbulb', name: 'Streetlight', icon: 'lightbulb' },
-    { id: 'water_drop', name: 'Drainage', icon: 'water_drop' },
-    { id: 'park', name: 'Parks', icon: 'park' },
-    { id: 'warning', name: 'Road Damage', icon: 'warning' },
-  ];
+  const categories = CATEGORIES.map(name => ({ id: CATEGORY_ICONS[name], name, icon: CATEGORY_ICONS[name] }));
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;

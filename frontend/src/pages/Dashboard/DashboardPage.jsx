@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import apiClient from '../../api/apiClient';
+import { CATEGORIES } from '../../constants/categories';
 import { MapContainer, TileLayer, Marker, Popup, useMap, CircleMarker } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -11,6 +12,8 @@ import './DashboardPage.css';
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
 import markerIcon from 'leaflet/dist/images/marker-icon.png';
 import markerShadow from 'leaflet/dist/images/marker-shadow.png';
+
+const PAGE_SIZE = 50;
 
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -93,6 +96,8 @@ const DashboardPage = () => {
   const [userLocation, setUserLocation] = useState(null);
   const [locationFetched, setLocationFetched] = useState(false);
   const [mapFilter, setMapFilter] = useState({ category: 'All', status: 'All' });
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
 
   useEffect(() => {
     if (navigator.geolocation) {
@@ -126,12 +131,13 @@ const DashboardPage = () => {
 
         const [analyticsRes, issuesRes] = await Promise.all([
           apiClient.get(`/analytics${queryParams ? '?' + queryParams : ''}`),
-          apiClient.get(`/issues?limit=50${queryParams ? '&' + queryParams : ''}`)
+          apiClient.get(`/issues?page=${page}&pageSize=${PAGE_SIZE}${queryParams ? '&' + queryParams : ''}`)
         ]);
         setAnalytics(analyticsRes.data);
         const fetchedIssues = issuesRes.data.issues || issuesRes.data;
         setAllIssues(fetchedIssues);
         setRecentIssues(fetchedIssues.slice(0, 5));
+        setTotal(issuesRes.data.total ?? fetchedIssues.length);
       } catch (error) {
         console.error('Error fetching dashboard data:', error);
       } finally {
@@ -139,7 +145,7 @@ const DashboardPage = () => {
       }
     };
     fetchData();
-  }, [locationFetched, userLocation]);
+  }, [locationFetched, userLocation, page]);
 
   if (loading) {
     return <div className="loading-container" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>Loading Dashboard...</div>;
@@ -220,7 +226,7 @@ const DashboardPage = () => {
           <div className="card-header">
             <h3 className="card-title">Local Issue Map</h3>
             <div style={{ display: 'flex', gap: '8px' }}>
-              {['All', 'Pothole', 'Water', 'Waste'].map(cat => (
+              {['All', ...CATEGORIES].map(cat => (
                 <button 
                   key={cat}
                   className="send-otp-btn" 
@@ -351,6 +357,29 @@ const DashboardPage = () => {
                 </div>
               </div>
             )) : <p>No recent issues</p>}
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '16px' }}>
+            <span style={{ fontSize: '12px', color: 'var(--on-surface-variant)' }}>
+              Page {page} of {Math.max(Math.ceil(total / PAGE_SIZE), 1)}
+            </span>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                className="login-button"
+                style={{ width: 'auto', padding: '0 16px', height: '32px', fontSize: '13px' }}
+                disabled={page === 1}
+                onClick={() => setPage(page - 1)}
+              >
+                Previous
+              </button>
+              <button
+                className="login-button"
+                style={{ width: 'auto', padding: '0 16px', height: '32px', fontSize: '13px' }}
+                disabled={page * PAGE_SIZE >= total}
+                onClick={() => setPage(page + 1)}
+              >
+                Next
+              </button>
+            </div>
           </div>
         </div>
       </div>

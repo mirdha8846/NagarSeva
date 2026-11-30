@@ -3,6 +3,8 @@ import apiClient from '../../api/apiClient';
 import { useAuth } from '../../context/AuthContext';
 import './AuthorityDashboardPage.css';
 
+const PAGE_SIZE = 50;
+
 const AuthorityDashboardPage = () => {
   const { user } = useAuth();
   const [issues, setIssues] = useState([]);
@@ -14,25 +16,28 @@ const AuthorityDashboardPage = () => {
   const [selectedImage, setSelectedImage] = useState(null);
   const [updateForm, setUpdateForm] = useState({ status: '', progress: 0, comment: '' });
   const [activeTab, setActiveTab] = useState('issues');
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
 
   useEffect(() => {
     fetchDashboardData();
     if (user?.role === 'admin') {
       fetchUsers();
     }
-  }, [user]);
+  }, [user, page]);
 
   const fetchDashboardData = async () => {
     setLoading(true);
     try {
       const [issuesRes, projectsRes, analyticsRes] = await Promise.all([
-        apiClient.get('/issues'),
+        apiClient.get('/issues', { params: { page, pageSize: PAGE_SIZE } }),
         apiClient.get('/projects'),
         apiClient.get('/analytics')
       ]);
 
       const fetchedIssues = issuesRes.data.issues || issuesRes.data;
       setIssues(fetchedIssues);
+      setTotal(issuesRes.data.total ?? fetchedIssues.length);
       setProjects(projectsRes.data);
       
       const total = fetchedIssues.length;
@@ -180,6 +185,29 @@ const AuthorityDashboardPage = () => {
                     ))}
                   </tbody>
                 </table>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '16px' }}>
+                <span style={{ fontSize: '13px', color: 'var(--on-surface-variant)' }}>
+                  Page {page} of {Math.max(Math.ceil(total / PAGE_SIZE), 1)}
+                </span>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    className="update-btn"
+                    style={{ opacity: page === 1 ? 0.5 : 1 }}
+                    disabled={page === 1}
+                    onClick={() => setPage(page - 1)}
+                  >
+                    Previous
+                  </button>
+                  <button
+                    className="update-btn"
+                    style={{ opacity: page * PAGE_SIZE >= total ? 0.5 : 1 }}
+                    disabled={page * PAGE_SIZE >= total}
+                    onClick={() => setPage(page + 1)}
+                  >
+                    Next
+                  </button>
+                </div>
               </div>
             </>
           ) : (

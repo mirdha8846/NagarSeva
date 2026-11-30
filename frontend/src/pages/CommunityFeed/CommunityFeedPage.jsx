@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import apiClient from '../../api/apiClient';
 import './CommunityFeedPage.css';
+const CATEGORIES = ['Pothole', 'Garbage', 'Streetlight', 'Drainage', 'Parks', 'Road Damage'];
 
 const IssueCard = ({ id, category, time, title, description, progress, status, statusUpdates, images, author, likes: initialLikes, userVote, comments, petition, onStartPetition, onSignPetition, onTrackStatus }) => {
   const [likes, setLikes] = useState(initialLikes || 0);
@@ -186,7 +187,11 @@ const CommunityFeedPage = () => {
   const [loading, setLoading] = useState(true);
   const [category, setCategory] = useState('All');
   const [search, setSearch] = useState('');
+  const [sort, setSort] = useState('recent');
+  const [page, setPage] = useState(1);
+  const [pageSize] = useState(20);
   const [total, setTotal] = useState(0);
+  const [error, setError] = useState('');
 
   const [userLocation, setUserLocation] = useState(null);
   const [locationFetched, setLocationFetched] = useState(false);
@@ -212,9 +217,9 @@ const CommunityFeedPage = () => {
 
   const fetchIssues = async () => {
     if (!locationFetched) return;
-    setLoading(true);
+    if (page === 1) setLoading(true);
     try {
-      const params = {};
+      const params = { page, pageSize, sort };
       if (userLocation) {
         params.lat = userLocation[0];
         params.lng = userLocation[1];
@@ -224,10 +229,13 @@ const CommunityFeedPage = () => {
       if (search) params.search = search;
       
       const { data } = await apiClient.get('/issues', { params });
-      setIssues(data.issues || data);
-      setTotal(data.total || data.length);
-    } catch (error) {
-      console.error('Error fetching issues:', error);
+      const fetched = data.issues || [];
+      setIssues(prev => (page > 1 ? [...prev, ...fetched] : fetched));
+      setTotal(data.total ?? fetched.length);
+      setError('');
+    } catch (err) {
+      console.error('Error fetching issues:', err);
+      setError(err.response?.data?.message || 'Could not load issues. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -272,13 +280,19 @@ const CommunityFeedPage = () => {
   useEffect(() => {
     if (locationFetched) {
       fetchIssues();
+    }
+  }, [category, sort, search, page, locationFetched, userLocation]); // Re-fetch on filter, sort, search, page or location change
+
+  useEffect(() => {
+    if (locationFetched) {
       fetchPetitions();
     }
-  }, [category, locationFetched, userLocation]); // Re-fetch on category or location change
+  }, [locationFetched]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    fetchIssues();
+    // the effect above is the only fetch trigger; resetting the page is a no-op when already on page 1
+    setPage(1);
   };
 
   return (
@@ -299,7 +313,7 @@ const CommunityFeedPage = () => {
                 className="filter-select" 
                 style={{ paddingLeft: '12px' }}
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
               />
             </div>
           </form>
@@ -307,21 +321,17 @@ const CommunityFeedPage = () => {
 
         <div className="filter-section">
           <h3>CATEGORY</h3>
-          <select 
-            className="filter-select" 
+          <select
+            className="filter-select"
             value={category}
-            onChange={(e) => setCategory(e.target.value)}
+            onChange={(e) => { setCategory(e.target.value); setPage(1); }}
           >
             <option value="All">All Categories</option>
-            <option value="Pothole">Pothole</option>
-            <option value="Garbage">Garbage</option>
-            <option value="Streetlight">Streetlight</option>
-            <option value="Drainage">Drainage</option>
-            <option value="Water Supply">Water Supply</option>
+            {CATEGORIES.map(cat => (
+              <option key={cat} value={cat}>{cat}</option>
+            ))}
           </select>
         </div>
-        
-        <button className="login-button" style={{ height: '36px', fontSize: '14px' }} onClick={fetchIssues}>Apply Filters</button>
       </aside>
 
       {/* Center - Feed */}
@@ -342,14 +352,22 @@ const CommunityFeedPage = () => {
             >
               Active Petitions
             </button>
+            <span className="feed-count" style={{ alignSelf: 'center' }}>{total} issues</span>
           </div>
           
-          <select className="sort-select">
-            <option>Recent</option>
-            <option>Most Supported</option>
+          <select
+            className="sort-select"
+            value={sort}
+            onChange={(e) => { setSort(e.target.value); setPage(1); }}
+          >
+            <option value="recent">Recent</option>
+            <option value="most_supported">Most Supported</option>
           </select>
         </div>
-        
+
+        {error && (
+          <div style={{ textAlign: 'center', padding: '16px', color: 'var(--error)' }}>{error}</div>
+        )}
         <div className="feed-list">
           {viewMode === 'issues' ? (
             loading ? (
@@ -394,6 +412,14 @@ const CommunityFeedPage = () => {
             )
           )}
         </div>
+
+        {viewMode === 'issues' && !loading && issues.length > 0 && issues.length < total && (
+          <div style={{ textAlign: 'center', marginTop: '24px' }}>
+            <button className="login-button" style={{ width: 'auto', padding: '0 24px', height: '40px' }} onClick={() => setPage(p => p + 1)}>
+              Load More
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Right Side - Widgets */}

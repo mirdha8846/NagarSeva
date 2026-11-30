@@ -1,13 +1,24 @@
 const Issue = require('../models/Issue');
+const CATEGORIES = ['Pothole', 'Garbage', 'Streetlight', 'Drainage', 'Parks', 'Road Damage'];
 
 // @desc    Get analytics for dashboard
 // @route   GET /api/analytics
 // @access  Public
 const getAnalytics = async (req, res) => {
   try {
-    const { lat, lng, dist } = req.query;
+    const { lat, lng, dist, category } = req.query;
 
-    let totalIssues, resolvedIssues, categoryStats, statusStats;
+    if (category && category !== 'All' && !CATEGORIES.includes(category)) {
+      return res.status(400).json({ message: 'Invalid category' });
+    }
+
+    // Applied to every KPI and to the heatmap so both describe the same set of issues
+    const issueFilter = {};
+    if (category && category !== 'All') {
+      issueFilter.category = category;
+    }
+
+    let totalIssues, resolvedIssues, categoryStats, statusStats, heatmapData;
 
     if (lat && lng) {
       // When geo params are present, use $geoNear aggregation pipeline
@@ -22,13 +33,13 @@ const getAnalytics = async (req, res) => {
       };
 
       // Count total using aggregation + $count
-      const totalResult = await Issue.aggregate([geoNearStage, { $count: 'total' }]);
+      const totalResult = await Issue.aggregate([geoNearStage, { $match: issueFilter }, { $count: 'total' }]);
       totalIssues = totalResult.length > 0 ? totalResult[0].total : 0;
 
       // Count resolved using aggregation + $match + $count
       const resolvedResult = await Issue.aggregate([
         geoNearStage,
-        { $match: { status: 'resolved' } },
+        { $match: { ...issueFilter, status: 'resolved' } },
         { $count: 'total' }
       ]);
       resolvedIssues = resolvedResult.length > 0 ? resolvedResult[0].total : 0;
@@ -36,31 +47,45 @@ const getAnalytics = async (req, res) => {
       // Category distribution
       categoryStats = await Issue.aggregate([
         geoNearStage,
+        { $match: issueFilter },
         { $group: { _id: '$category', count: { $sum: 1 } } }
       ]);
 
       // Status distribution
       statusStats = await Issue.aggregate([
         geoNearStage,
+        { $match: issueFilter },
         { $group: { _id: '$status', count: { $sum: 1 } } }
       ]);
 
+      // Heatmap data — same area and category as the KPIs above
+      heatmapData = await Issue.find({
+        ...issueFilter,
+        location: {
+          $near: {
+            $geometry: { type: 'Point', coordinates: [parseFloat(lng), parseFloat(lat)] },
+            $maxDistance: parseFloat(dist) || 15000
+          }
+        }
+      }, 'location title status category');
+
     } else {
       // No geo filter — use simple countDocuments (no $near, so safe)
-      totalIssues = await Issue.countDocuments();
-      resolvedIssues = await Issue.countDocuments({ status: 'resolved' });
+      totalIssues = await Issue.countDocuments(issueFilter);
+      resolvedIssues = await Issue.countDocuments({ ...issueFilter, status: 'resolved' });
 
       categoryStats = await Issue.aggregate([
+        { $match: issueFilter },
         { $group: { _id: '$category', count: { $sum: 1 } } }
       ]);
 
       statusStats = await Issue.aggregate([
+        { $match: issueFilter },
         { $group: { _id: '$status', count: { $sum: 1 } } }
       ]);
-    }
 
-    // Heatmap data — return all issue locations for map plotting
-    const heatmapData = await Issue.find({}, 'location title status category');
+      heatmapData = await Issue.find(issueFilter, 'location title status category');
+    }
 
     res.json({
       summary: {

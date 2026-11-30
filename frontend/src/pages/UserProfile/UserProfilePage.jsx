@@ -11,6 +11,9 @@ const UserProfilePage = () => {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('My Reports');
   const [userIssues, setUserIssues] = useState([]);
+  const [issuesTotal, setIssuesTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const pageSize = 20;
   const [votedIssues, setVotedIssues] = useState([]);
   const [selectedTimeline, setSelectedTimeline] = useState(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -47,9 +50,11 @@ const UserProfilePage = () => {
       if (!user?._id) return;
       try {
         const { data } = await apiClient.get('/issues', {
-          params: { userId: user._id }
+          params: { userId: user._id, page: 1, pageSize }
         });
-        setUserIssues(data.issues || data);
+        setUserIssues(data.issues || []);
+        setIssuesTotal(data.total || 0);
+        setPage(1);
       } catch (error) {
         console.error('Error fetching user issues:', error);
       } finally {
@@ -58,6 +63,19 @@ const UserProfilePage = () => {
     };
     fetchUserIssues();
   }, [user?._id]);
+
+  const loadMoreIssues = async () => {
+    const nextPage = page + 1;
+    try {
+      const { data } = await apiClient.get('/issues', {
+        params: { userId: user._id, page: nextPage, pageSize }
+      });
+      setUserIssues(prev => [...prev, ...(data.issues || [])]);
+      setPage(nextPage);
+    } catch (error) {
+      console.error('Error loading more user issues:', error);
+    }
+  };
 
   // Fetch voted issues when tab is selected
   useEffect(() => {
@@ -164,7 +182,7 @@ const UserProfilePage = () => {
           <div className="profile-stats-grid">
             <div className="mini-stat-card">
               <span className="mini-stat-label">Reports</span>
-              <div className="mini-stat-value">{userIssues.length}</div>
+              <div className="mini-stat-value">{issuesTotal}</div>
             </div>
             <div className="mini-stat-card">
               <span className="mini-stat-label">Resolved</span>
@@ -239,6 +257,12 @@ const UserProfilePage = () => {
                   <h4>No reports found</h4>
                   <p>You haven't submitted any issues yet.</p>
                   <button className="outline-btn" onClick={() => navigate('/report-issue')}>FILE NEW REPORT</button>
+                </div>
+              )}
+
+              {userIssues.length > 0 && userIssues.length < issuesTotal && (
+                <div style={{ textAlign: 'center', padding: '8px 0' }}>
+                  <button className="outline-btn" onClick={loadMoreIssues}>LOAD MORE</button>
                 </div>
               )}
             </div>

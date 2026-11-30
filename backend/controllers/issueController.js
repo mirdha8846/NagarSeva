@@ -1,4 +1,22 @@
+const mongoose = require('mongoose');
 const Issue = require('../models/Issue');
+const CATEGORIES = ['Pothole', 'Garbage', 'Streetlight', 'Drainage', 'Parks', 'Road Damage'];
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// A lone '(' or an unclosed '[' is not a usable search term, but paired ones are
+const hasUnbalancedBrackets = (value) => {
+  const pairs = { '(': ')', '[': ']', '{': '}' };
+  const stack = [];
+  for (const char of value) {
+    if (pairs[char]) {
+      stack.push(pairs[char]);
+    } else if (char === ')' || char === ']' || char === '}') {
+      if (stack.pop() !== char) return true;
+    }
+  }
+  return stack.length > 0;
+};
 
 // @desc    Create a new issue
 // @route   POST /api/issues
@@ -44,7 +62,18 @@ const createIssue = async (req, res) => {
 // @route   GET /api/issues
 // @access  Public
 const getIssues = async (req, res) => {
-  const { lng, lat, dist, category, search, limit, userId } = req.query;
+  const { lng, lat, dist, category, search, userId, sort } = req.query;
+
+  const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+  const pageSize = Math.min(Math.max(parseInt(req.query.pageSize, 10) || 20, 1), 100);
+
+  if (category && category !== 'All' && !CATEGORIES.includes(category)) {
+    return res.status(400).json({ message: 'Invalid category' });
+  }
+
+  if (search && hasUnbalancedBrackets(search)) {
+    return res.status(400).json({ message: 'Invalid search query' });
+  }
 
   let query = {};
   
@@ -71,24 +100,49 @@ const getIssues = async (req, res) => {
   }
 
   if (search) {
+    const safeSearch = escapeRegex(search);
     query.$or = [
-      { title: { $regex: search, $options: 'i' } },
-      { description: { $regex: search, $options: 'i' } }
+      { title: { $regex: safeSearch, $options: 'i' } },
+      { description: { $regex: safeSearch, $options: 'i' } }
     ];
   }
 
-  // Combine for search but run count on non-spatial query to avoid error
+  const sortQuery = sort === 'most_supported'
+    ? { votesCount: -1, createdAt: -1 }
+    : { createdAt: -1 };
+
   const issuesQuery = Issue.find({ ...query, ...spatialQuery })
     .populate('userId', 'name')
     .populate('statusUpdates.updatedBy', 'name role')
-    .sort({ createdAt: -1 });
-  
-  if (limit) {
-    issuesQuery.limit(parseInt(limit));
-  }
+    .sort(sortQuery)
+    .skip((page - 1) * pageSize)
+    .limit(pageSize);
 
   const issues = await issuesQuery;
-  const total = await Issue.countDocuments(query); // Count approximately without geo-spatial to avoid crash
+
+  let total;
+  if (spatialQuery.location) {
+    // $near is only valid as the leading $geoNear stage, so the geo-aware count runs as an aggregation
+    const match = { ...query };
+    if (userId && mongoose.Types.ObjectId.isValid(userId)) {
+      match.userId = new mongoose.Types.ObjectId(userId);
+    }
+    const totalResult = await Issue.aggregate([
+      {
+        $geoNear: {
+          near: spatialQuery.location.$near.$geometry,
+          distanceField: 'dist.calculated',
+          maxDistance: spatialQuery.location.$near.$maxDistance,
+          spherical: true
+        }
+      },
+      { $match: match },
+      { $count: 'total' }
+    ]);
+    total = totalResult.length > 0 ? totalResult[0].total : 0;
+  } else {
+    total = await Issue.countDocuments(query);
+  }
 
   let userVotesMap = {};
   if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
@@ -114,7 +168,10 @@ const getIssues = async (req, res) => {
   res.json({
     issues: issuesWithVotes,
     total,
-    count: issues.length
+    count: issues.length,
+    page,
+    pageSize,
+    totalPages: Math.ceil(total / pageSize)
   });
 };
 

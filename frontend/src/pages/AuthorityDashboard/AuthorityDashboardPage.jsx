@@ -14,6 +14,9 @@ const AuthorityDashboardPage = () => {
   const [selectedImage, setSelectedImage] = useState(null);
   const [updateForm, setUpdateForm] = useState({ status: '', progress: 0, comment: '' });
   const [activeTab, setActiveTab] = useState('issues');
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const pageSize = 20;
 
   useEffect(() => {
     fetchDashboardData();
@@ -26,24 +29,35 @@ const AuthorityDashboardPage = () => {
     setLoading(true);
     try {
       const [issuesRes, projectsRes, analyticsRes] = await Promise.all([
-        apiClient.get('/issues'),
+        apiClient.get('/issues', { params: { page: 1, pageSize } }),
         apiClient.get('/projects'),
         apiClient.get('/analytics')
       ]);
 
-      const fetchedIssues = issuesRes.data.issues || issuesRes.data;
+      const fetchedIssues = issuesRes.data.issues || [];
+      const totalIssues = issuesRes.data.total || 0;
       setIssues(fetchedIssues);
+      setPage(1);
+      setTotal(totalIssues);
       setProjects(projectsRes.data);
-      
-      const total = fetchedIssues.length;
-      const pending = fetchedIssues.filter(i => i.status !== 'resolved').length;
-      const resolved = fetchedIssues.filter(i => i.status === 'resolved').length;
-      
-      setStats({ total, pending, resolved });
+      // Status counts come from analytics so they stay correct across pages
+      const resolved = (analyticsRes.data.statusStats || []).find(s => s._id === 'resolved')?.count || 0;
+      setStats({ total: totalIssues, pending: Math.max(totalIssues - resolved, 0), resolved });
     } catch (error) {
       console.error('Error fetching dashboard data:', error);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadMoreIssues = async () => {
+    const nextPage = page + 1;
+    try {
+      const { data } = await apiClient.get('/issues', { params: { page: nextPage, pageSize } });
+      setIssues(prev => [...prev, ...(data.issues || [])]);
+      setPage(nextPage);
+    } catch (error) {
+      console.error('Error loading more issues:', error);
     }
   };
 
@@ -180,6 +194,15 @@ const AuthorityDashboardPage = () => {
                     ))}
                   </tbody>
                 </table>
+              </div>
+
+              <div style={{ textAlign: 'center', padding: '16px' }}>
+                <div style={{ fontSize: '13px', color: 'var(--on-surface-variant)', marginBottom: '8px' }}>
+                  Showing {issues.length} of {total} reports
+                </div>
+                {issues.length < total && (
+                  <button className="update-btn" onClick={loadMoreIssues}>Load More</button>
+                )}
               </div>
             </>
           ) : (

@@ -5,6 +5,7 @@ import apiClient from '../../api/apiClient';
 import './UserProfilePage.css';
 
 const TABS = ['My Reports', 'Activity', 'Voted Issues'];
+const PAGE_SIZE = 50;
 
 const UserProfilePage = () => {
   const { user, updateUserProfile: updateContext } = useAuth();
@@ -17,6 +18,8 @@ const UserProfilePage = () => {
   const [editForm, setEditForm] = useState({ name: '', bio: '', phone: '' });
   const [loading, setLoading] = useState(true);
   const [votedLoading, setVotedLoading] = useState(false);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
 
   useEffect(() => {
     if (user) {
@@ -47,9 +50,11 @@ const UserProfilePage = () => {
       if (!user?._id) return;
       try {
         const { data } = await apiClient.get('/issues', {
-          params: { userId: user._id }
+          params: { userId: user._id, page, pageSize: PAGE_SIZE }
         });
-        setUserIssues(data.issues || data);
+        const fetched = data.issues || data;
+        setUserIssues(fetched);
+        setTotal(data.total ?? fetched.length);
       } catch (error) {
         console.error('Error fetching user issues:', error);
       } finally {
@@ -57,7 +62,7 @@ const UserProfilePage = () => {
       }
     };
     fetchUserIssues();
-  }, [user?._id]);
+  }, [user?._id, page]);
 
   // Fetch voted issues when tab is selected
   useEffect(() => {
@@ -216,6 +221,7 @@ const UserProfilePage = () => {
 
           {/* Tab: My Reports */}
           {activeTab === 'My Reports' && (
+            <>
             <div className="reports-list">
               {userIssues.length > 0 ? userIssues.map(issue => (
                 <ReportItem 
@@ -242,6 +248,16 @@ const UserProfilePage = () => {
                 </div>
               )}
             </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '16px' }}>
+              <span style={{ fontSize: '13px', color: 'var(--on-surface-variant)' }}>
+                Page {page} of {Math.max(Math.ceil(total / PAGE_SIZE), 1)}
+              </span>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button className="outline-btn" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+                <button className="outline-btn" disabled={page * PAGE_SIZE >= total} onClick={() => setPage(page + 1)}>Next</button>
+              </div>
+            </div>
+            </>
           )}
 
           {/* Tab: Activity */}

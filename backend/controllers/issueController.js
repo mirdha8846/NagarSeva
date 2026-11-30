@@ -1,5 +1,7 @@
 const Issue = require('../models/Issue');
 
+const CATEGORIES = ['Pothole', 'Garbage', 'Streetlight', 'Drainage', 'Parks', 'Road Damage'];
+
 // @desc    Create a new issue
 // @route   POST /api/issues
 // @access  Private (Citizen)
@@ -44,26 +46,19 @@ const createIssue = async (req, res) => {
 // @route   GET /api/issues
 // @access  Public
 const getIssues = async (req, res) => {
-  const { lng, lat, dist, category, search, limit, userId } = req.query;
+  const { lng, lat, dist, category, search, sort, userId } = req.query;
 
-  let query = {};
-  
-  if (userId) {
-    query.userId = userId;
+  const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+  const pageSize = Math.min(Math.max(parseInt(req.query.pageSize, 10) || 50, 1), 100);
+
+  if (category && category !== 'All' && !CATEGORIES.includes(category)) {
+    return res.status(400).json({ message: 'Invalid category' });
   }
 
-  // Define spatial query separately because countDocuments doesn't support $near
-  let spatialQuery = {};
-  if (lng && lat) {
-    spatialQuery.location = {
-      $near: {
-        $geometry: {
-          type: 'Point',
-          coordinates: [parseFloat(lng), parseFloat(lat)]
-        },
-        $maxDistance: parseFloat(dist) || 50000 // default 50km
-      }
-    };
+  let query = {};
+
+  if (userId) {
+    query.userId = userId;
   }
 
   if (category && category !== 'All') {
@@ -71,24 +66,51 @@ const getIssues = async (req, res) => {
   }
 
   if (search) {
+    let searchRegex;
+    try {
+      searchRegex = new RegExp(search, 'i');
+    } catch (e) {
+      return res.status(400).json({ message: 'Invalid search query' });
+    }
     query.$or = [
-      { title: { $regex: search, $options: 'i' } },
-      { description: { $regex: search, $options: 'i' } }
+      { title: searchRegex },
+      { description: searchRegex }
     ];
   }
 
-  // Combine for search but run count on non-spatial query to avoid error
+  // $near is only allowed in find(), so the count uses the equivalent $geoWithin
+  // with the same radius to stay consistent with the list.
+  let spatialQuery = {};
+  let spatialCountQuery = {};
+  if (lng && lat) {
+    const maxDistance = parseFloat(dist) || 50000; // default 50km
+    spatialQuery.location = {
+      $near: {
+        $geometry: {
+          type: 'Point',
+          coordinates: [parseFloat(lng), parseFloat(lat)]
+        },
+        $maxDistance: maxDistance
+      }
+    };
+    spatialCountQuery.location = {
+      $geoWithin: {
+        $centerSphere: [[parseFloat(lng), parseFloat(lat)], maxDistance / 6378100]
+      }
+    };
+  }
+
+  const sortOrder = sort === 'votes' ? { votesCount: -1, createdAt: -1 } : { createdAt: -1 };
+
   const issuesQuery = Issue.find({ ...query, ...spatialQuery })
     .populate('userId', 'name')
     .populate('statusUpdates.updatedBy', 'name role')
-    .sort({ createdAt: -1 });
-  
-  if (limit) {
-    issuesQuery.limit(parseInt(limit));
-  }
+    .sort(sortOrder)
+    .skip((page - 1) * pageSize)
+    .limit(pageSize);
 
   const issues = await issuesQuery;
-  const total = await Issue.countDocuments(query); // Count approximately without geo-spatial to avoid crash
+  const total = await Issue.countDocuments({ ...query, ...spatialCountQuery });
 
   let userVotesMap = {};
   if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
@@ -114,7 +136,10 @@ const getIssues = async (req, res) => {
   res.json({
     issues: issuesWithVotes,
     total,
-    count: issues.length
+    count: issues.length,
+    page,
+    pageSize,
+    totalPages: Math.ceil(total / pageSize)
   });
 };
 

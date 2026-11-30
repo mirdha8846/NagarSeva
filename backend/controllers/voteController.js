@@ -1,5 +1,6 @@
 const Vote = require('../models/Vote');
 const Issue = require('../models/Issue');
+const { awardPoints, createNotification } = require('../services/gamificationService');
 
 // @desc    Add a vote to an issue
 // @route   POST /api/votes
@@ -41,6 +42,14 @@ const addVote = async (req, res) => {
     issueId,
     type
   });
+
+  // Only a brand new vote earns points; toggles and vote changes return above
+  try {
+    await awardPoints(req.user._id, 'vote', issueId);
+    await createNotification(issue.userId, `Your issue "${issue.title}" received a ${type}.`, 'vote_alert');
+  } catch (error) {
+    console.error('Vote gamification error:', error);
+  }
 
   await vote.save();
 

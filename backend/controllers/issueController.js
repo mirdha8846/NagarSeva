@@ -1,4 +1,5 @@
 const Issue = require('../models/Issue');
+const { awardPoints, createNotification } = require('../services/gamificationService');
 
 // @desc    Create a new issue
 // @route   POST /api/issues
@@ -33,6 +34,14 @@ const createIssue = async (req, res) => {
     });
 
     const createdIssue = await issue.save();
+
+    try {
+      await awardPoints(req.user._id, 'issue_report', createdIssue._id);
+      await createNotification(req.user._id, `Your issue "${createdIssue.title}" has been reported successfully.`, 'system');
+    } catch (error) {
+      console.error('Issue reporting gamification error:', error);
+    }
+
     res.status(201).json(createdIssue);
   } catch (error) {
     console.error('Create issue error:', error.message);
@@ -157,6 +166,13 @@ const updateIssueStatus = async (req, res) => {
     if (issue.progress > 0 && issue.progress < 100) issue.status = 'in_progress';
 
     const updatedIssue = await issue.save();
+
+    try {
+      await createNotification(issue.userId, `Your issue "${issue.title}" has been updated to ${issue.status}. ${comment || ''}`, 'issue_update');
+    } catch (error) {
+      console.error('Issue status notification error:', error);
+    }
+
     res.json(updatedIssue);
   } else {
     res.status(404).json({ message: 'Issue not found' });

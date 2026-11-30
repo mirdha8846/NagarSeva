@@ -1,4 +1,5 @@
 const Petition = require('../models/Petition');
+const { awardPoints, createNotification } = require('../services/gamificationService');
 
 // @desc    Get all active petitions
 // @route   GET /api/petitions
@@ -12,7 +13,7 @@ const getPetitions = async (req, res) => {
 // @route   POST /api/petitions/:id/sign
 // @access  Private
 const signPetition = async (req, res) => {
-  const petition = await Petition.findById(req.params.id);
+  const petition = await Petition.findById(req.params.id).populate('issueId', 'userId');
 
   if (!petition) {
     return res.status(404).json({ message: 'Petition not found' });
@@ -27,6 +28,22 @@ const signPetition = async (req, res) => {
   petition.count = petition.supporters.length;
 
   const updatedPetition = await petition.save();
+
+  try {
+    const ownerId = petition.issueId ? petition.issueId.userId : null;
+
+    await awardPoints(req.user._id, 'petition_sign', petition._id);
+    await createNotification(ownerId, `Your petition "${petition.title}" received a new signature.`, 'system');
+
+    const MILESTONES = [100, 500, 1000];
+    if (MILESTONES.includes(petition.count)) {
+      await awardPoints(ownerId, 'petition_milestone', petition._id);
+      await createNotification(ownerId, `Your petition "${petition.title}" reached ${petition.count} signatures!`, 'system');
+    }
+  } catch (error) {
+    console.error('Petition gamification error:', error);
+  }
+
   res.json(updatedPetition);
 };
 

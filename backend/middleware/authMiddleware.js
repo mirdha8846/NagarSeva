@@ -9,6 +9,15 @@ const protect = async (req, res, next) => {
       token = req.headers.authorization.split(' ')[1];
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
       req.user = await User.findById(decoded.id).select('-password');
+
+      if (!req.user) {
+        return res.status(401).json({ message: 'Not authorized, user not found' });
+      }
+
+      if (req.user.isDisabled) {
+        return res.status(401).json({ message: 'Not authorized, account disabled' });
+      }
+
       return next();
     } catch (error) {
       console.error(error);
@@ -23,9 +32,13 @@ const protect = async (req, res, next) => {
 
 const authorize = (...roles) => {
   return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({ message: 'Not authorized' });
+    }
+
     const userRole = req.user.role.toLowerCase();
     const authorizedRoles = roles.map(r => r.toLowerCase());
-    
+
     if (!authorizedRoles.includes(userRole)) {
       return res.status(403).json({
         message: `User role ${req.user.role} is not authorized to access this route`

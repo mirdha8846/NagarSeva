@@ -42,8 +42,8 @@ export const AuthProvider = ({ children }) => {
     return data;
   };
 
-  const signup = async (name, email, password, role = 'citizen') => {
-    const { data } = await apiClient.post('/auth/signup', { name, email, password, role });
+  const signup = async (name, email, password) => {
+    const { data } = await apiClient.post('/auth/signup', { name, email, password });
     localStorage.setItem('userInfo', JSON.stringify(data));
     setUser(data);
     return data;

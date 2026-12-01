@@ -1,19 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import apiClient from '../../api/apiClient';
-import { Mail, Phone, ShieldCheck, MapPin, ExternalLink } from 'lucide-react';
+import { ShieldCheck, MapPin } from 'lucide-react';
 import './CivicAuthorityPage.css';
 
 const CivicAuthorityPage = () => {
   const [authorities, setAuthorities] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     const fetchAuthorities = async () => {
       try {
         const res = await apiClient.get('/auth/authority');
         setAuthorities(res.data);
-      } catch (error) {
-        console.error('Error fetching authorities:', error);
+      } catch (err) {
+        console.error('Error fetching authorities:', err);
+        setError('Unable to load the civic directory right now. Please try again later.');
       } finally {
         setLoading(false);
       }
@@ -22,6 +24,8 @@ const CivicAuthorityPage = () => {
   }, []);
 
   if (loading) return <div className="loading-state">Identifying responsible officials...</div>;
+
+  if (error) return <div className="loading-state">{error}</div>;
 
   return (
     <div className="authority-page-container">
@@ -48,14 +52,10 @@ const CivicAuthorityPage = () => {
               <p className="official-role" style={{ textTransform: 'capitalize' }}>{official.role}</p>
               
               <div className="official-contact-list">
-                <div className="contact-item">
-                  <Mail size={16} />
-                  <span>{official.email}</span>
-                </div>
-                {official.phone && (
+                {official.ward && (
                   <div className="contact-item">
-                    <Phone size={16} />
-                    <span>{official.phone}</span>
+                    <MapPin size={16} />
+                    <span>{official.ward}</span>
                   </div>
                 )}
               </div>

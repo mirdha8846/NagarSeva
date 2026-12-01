@@ -38,6 +38,22 @@ const userSchema = new mongoose.Schema({
   phone: {
     type: String,
     default: ''
+  },
+  ward: {
+    type: String,
+    default: ''
+  },
+  isDisabled: {
+    type: Boolean,
+    default: false
+  },
+  resetPasswordToken: {
+    type: String,
+    default: undefined
+  },
+  resetPasswordExpires: {
+    type: Date,
+    default: undefined
   }
 }, {
   timestamps: true

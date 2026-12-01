@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { registerUser, authUser, getMe, getAuthorityMembers, getUsers, updateUserRole, updateUserProfile } = require('../controllers/authController');
+const { registerUser, authUser, getMe, getAuthorityMembers, getUsers, updateUserRole, updateUserProfile, forgotPassword, resetPassword } = require('../controllers/authController');
 
 /**
  * @swagger
@@ -99,8 +99,13 @@ router.get('/me', protect, getMe);
  *       200:
  *         description: Authority list retrieved
  */
+// Public on purpose: the civic directory is a citizen-facing page, so the route is
+// not behind `protect`. Privacy is enforced in the query instead (name/ward/role only).
 router.get('/authority', getAuthorityMembers);
 const { authorize } = require('../middleware/authMiddleware');
+
+router.post('/forgot-password', forgotPassword);
+router.post('/reset-password', resetPassword);
 
 router.get('/users', protect, authorize('admin'), getUsers);
 router.put('/users/:id/role', protect, authorize('admin'), updateUserRole);
